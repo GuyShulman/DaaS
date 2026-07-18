@@ -216,3 +216,11 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Dynamic/Temporary Testing Output Files
+manual_testing/*.bin
+manual_testing/output.json
+manual_testing/new_user.bin
+manual_testing/user_from_bin.bin
+manual_testing/user.bin
+
