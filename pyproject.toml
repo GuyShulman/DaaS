@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=61.0.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "daas"
+version = "0.1.0"
+description = "Data as a Service: QA data template and generation tool"
+readme = "README.md"
+requires-python = ">=3.8"
+dependencies = [
+    "faker",
+    "protobuf",
+    "click",
+    "grpcio-tools",
+    "xmltodict"
+]
+
+[project.scripts]
+daas = "daas.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["daas*"]
