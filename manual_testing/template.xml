@@ -1,0 +1,9 @@
+<user>
+  <id>1</id>
+  <name>Jane Doe</name>
+  <email>jane@example.com</email>
+  <profile>
+    <age>25</age>
+    <score>85.5</score>
+  </profile>
+</user>
