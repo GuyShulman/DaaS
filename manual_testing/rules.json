@@ -1,0 +1,27 @@
+{
+  "rules": {
+    "id": {
+      "type": "range",
+      "min": 5000,
+      "max": 9999
+    },
+    "name": {
+      "type": "faker",
+      "provider": "name"
+    },
+    "email": {
+      "type": "faker",
+      "provider": "email"
+    },
+    "profile.age": {
+      "type": "range",
+      "min": 18,
+      "max": 65
+    },
+    "profile.score": {
+      "type": "range",
+      "min": 90.0,
+      "max": 100.0
+    }
+  }
+}

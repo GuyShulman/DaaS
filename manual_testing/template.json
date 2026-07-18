@@ -1,0 +1,12 @@
+{
+  "id": 1,
+  "name": "Jane Doe",
+  "email": "jane@example.com",
+  "profile": {
+    "age": 25,
+    "score": 85.5
+  },
+  "roles": [
+    "User"
+  ]
+}
