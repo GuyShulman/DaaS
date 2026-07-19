@@ -13,7 +13,9 @@ dependencies = [
     "protobuf",
     "click",
     "grpcio-tools",
-    "xmltodict"
+    "xmltodict",
+    "jsonschema",
+    "xmlschema"
 ]
 
 [project.scripts]

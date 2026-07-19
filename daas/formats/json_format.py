@@ -33,3 +33,18 @@ class JSONFormatter(BaseFormatter):
         except Exception as e:
             logger.error("JSON deserialization failed: %s", e)
             raise
+
+    def validate_schema(self, data: Any, schema_path: str) -> None:
+        """
+        Validate data against a JSON Schema file.
+        """
+        logger.info("Validating JSON data against schema '%s'...", schema_path)
+        try:
+            import jsonschema
+            from daas.core.utils import load_json_file
+            schema = load_json_file(schema_path)
+            jsonschema.validate(instance=data, schema=schema)
+            logger.info("JSON schema validation succeeded.")
+        except Exception as e:
+            logger.error("JSON schema validation failed: %s", e)
+            raise

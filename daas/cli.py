@@ -26,7 +26,8 @@ def main(verbose):
 @click.option('--proto', '-p', type=click.Path(exists=True, dir_okay=False), required=False, help="Path to .proto file (required for protobuf).")
 @click.option('--message', '-m', type=str, required=False, help="Name of Protobuf message (required for protobuf).")
 @click.option('--count', '-c', type=int, default=1, show_default=True, help="Number of samples to generate.")
-def generate(format, input, rules, output, proto, message, count):
+@click.option('--schema', '-s', type=click.Path(exists=True, dir_okay=False), required=False, help="Path to JSON Schema (.json) or XML Schema (.xsd) for output validation.")
+def generate(format, input, rules, output, proto, message, count, schema):
     """Generate mock data objects from a template file and generation rules."""
     format_lower = format.lower()
     logger.info("Starting generation process. Format: %s, Count: %d", format, count)
@@ -39,6 +40,9 @@ def generate(format, input, rules, output, proto, message, count):
         if not message:
             logger.error("Protobuf format selected but no message name (--message) provided.")
             raise click.UsageError("Protobuf format requires --message / -m type name to be specified.")
+        if schema:
+            logger.error("Protobuf format selected with a schema option.")
+            raise click.UsageError("Protobuf format does not support --schema / -s. Use --proto for protobuf schemas.")
 
     # 1. Load custom rules
     rules_dict = {}
@@ -106,8 +110,8 @@ def generate(format, input, rules, output, proto, message, count):
                 click.echo(f"Error constructing default protobuf template: {e}", err=True)
                 sys.exit(1)
         else:
-            logger.error("No template provided for JSON generator.")
-            raise click.UsageError("JSON format requires --input / -i template file.")
+            logger.error("No template provided for %s generator.", format_lower)
+            raise click.UsageError(f"{format.upper()} format requires --input / -i template file.")
 
     # 3. Generate mock samples
     logger.info("Generating %d sample(s)...", count)
@@ -116,6 +120,18 @@ def generate(format, input, rules, output, proto, message, count):
         logger.debug("Generating sample %d/%d...", idx, count)
         samples.append(generator.generate(template_dict))
     logger.info("Successfully generated all mock samples.")
+
+    # Optional Schema Validation
+    if schema:
+        logger.info("Performing optional schema validation on generated samples...")
+        try:
+            for sample in samples:
+                formatter.validate_schema(sample, schema)
+            logger.info("Successfully validated all generated samples.")
+        except Exception as e:
+            logger.error("Schema validation failed: %s", e)
+            click.echo(f"Schema validation error: {e}", err=True)
+            sys.exit(1)
 
     # 4. Format and save/print results
     if count == 1:
