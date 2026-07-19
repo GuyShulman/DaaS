@@ -26,7 +26,7 @@ class FormatterRegistry:
                 import daas.formats.json_format
                 import daas.formats.proto_format
                 import daas.formats.xml_format
-            except ImportError:
+            except ImportError:  # pragma: no cover
                 pass
 
         if name_lower not in cls._registry:
@@ -43,6 +43,6 @@ class FormatterRegistry:
             import daas.formats.json_format
             import daas.formats.proto_format
             import daas.formats.xml_format
-        except ImportError:
+        except ImportError:  # pragma: no cover
             pass
         return list(cls._registry.keys())

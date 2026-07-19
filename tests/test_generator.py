@@ -33,3 +33,36 @@ def test_generator_simple():
     
     # Unspecified fields should stay exactly as they were in the template
     assert res["profile"]["active"] is True
+
+def test_generator_empty_list():
+    engine = RuleEngine()
+    generator = TemplateGenerator(engine)
+    template = {"items": []}
+    res = generator.generate(template)
+    assert res == {"items": []}
+
+def test_generator_list_length_rules():
+    # 1. Fixed list length
+    engine_fixed = RuleEngine({
+        "rules": {
+            "tags": {"length": 5},
+            "tags[]": {"type": "constant", "value": "test"}
+        }
+    })
+    generator_fixed = TemplateGenerator(engine_fixed)
+    template = {"tags": ["dummy"]}
+    res_fixed = generator_fixed.generate(template)
+    assert len(res_fixed["tags"]) == 5
+    assert all(x == "test" for x in res_fixed["tags"])
+
+    # 2. Min/Max items length
+    engine_range = RuleEngine({
+        "rules": {
+            "tags": {"min_items": 3, "max_items": 6},
+            "tags[]": {"type": "constant", "value": "test"}
+        }
+    })
+    generator_range = TemplateGenerator(engine_range)
+    res_range = generator_range.generate(template)
+    assert 3 <= len(res_range["tags"]) <= 6
+

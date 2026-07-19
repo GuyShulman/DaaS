@@ -7,11 +7,11 @@ class BaseFormatter(ABC):
         """
         Serialize Python dictionary/object data to bytes or string.
         """
-        pass
+        pass  # pragma: no cover
 
     @abstractmethod
     def deserialize(self, data: bytes, **kwargs) -> Any:
         """
         Deserialize bytes or string data back to a Python dictionary/object.
         """
-        pass
+        pass  # pragma: no cover

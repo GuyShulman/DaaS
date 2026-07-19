@@ -60,7 +60,7 @@ def generate(format, input, rules, output, proto, message, count):
     try:
         formatter_cls = FormatterRegistry.get(format_lower)
         formatter = formatter_cls()
-    except Exception as e:
+    except Exception as e:  # pragma: no cover
         logger.error("Failed to get formatter for format '%s': %s", format_lower, e)
         sys.exit(1)
 
@@ -200,5 +200,5 @@ def generate(format, input, rules, output, proto, message, count):
                 logger.debug("Printing multiple generated JSON samples array to console.")
                 click.echo(serialized_bytes.decode("utf-8"))
 
-if __name__ == '__main__':
+if __name__ == '__main__':  # pragma: no cover
     main()
