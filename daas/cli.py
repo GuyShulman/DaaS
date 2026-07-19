@@ -193,7 +193,7 @@ def generate(format, input, rules, output, proto, message, count, schema):
             logger.info("Successfully wrote all multiple Protobuf indexed output files.")
             click.echo(f"Successfully generated {count} samples to files matching '{name_part}_<idx>{ext_part}'.")
         else:
-            logger.info("Serializing list of generated JSON samples...")
+            logger.info("Serializing list of generated %s samples...", format.upper())
             try:
                 serialized_bytes = formatter.serialize(samples)
             except Exception as e:
@@ -202,18 +202,18 @@ def generate(format, input, rules, output, proto, message, count, schema):
                 sys.exit(1)
 
             if output:
-                logger.info("Writing JSON array output to '%s'...", output)
+                logger.info("Writing %s output to '%s'...", format.upper(), output)
                 try:
                     with open(output, "wb") as outf:
                         outf.write(serialized_bytes)
-                    logger.info("Successfully wrote JSON array output file '%s'.", output)
-                    click.echo(f"Successfully generated {count} samples in JSON list to '{output}'.")
+                    logger.info("Successfully wrote %s output file '%s'.", format.upper(), output)
+                    click.echo(f"Successfully generated {count} samples in {format_lower} format to '{output}'.")
                 except Exception as e:
-                    logger.error("Failed to write JSON array output to file '%s': %s", output, e)
+                    logger.error("Failed to write %s output to file '%s': %s", format.upper(), output, e)
                     click.echo(f"Error writing output file: {e}", err=True)
                     sys.exit(1)
             else:
-                logger.debug("Printing multiple generated JSON samples array to console.")
+                logger.debug("Printing multiple generated %s samples array to console.", format.upper())
                 click.echo(serialized_bytes.decode("utf-8"))
 
 if __name__ == '__main__':  # pragma: no cover

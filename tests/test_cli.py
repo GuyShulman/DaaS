@@ -252,7 +252,30 @@ def test_cli_multiple_outputs_handling():
         assert os.path.exists(os.path.join(tmpdir, "out_1.bin"))
         assert os.path.exists(os.path.join(tmpdir, "out_2.bin"))
 
-        # 4. Multiple JSON list serialization error (rule produces a datetime)
+        # 4. Multiple XML output without output path option (succeeds and prints plural-wrapped XML to stdout)
+        template_xml = os.path.join(tmpdir, "template.xml")
+        with open(template_xml, "w", encoding="utf-8") as f:
+            f.write("<user><id>1</id></user>")
+        res = runner.invoke(main, ["generate", "-f", "xml", "-i", template_xml, "-c", "2"])
+        assert res.exit_code == 0
+        assert "<users>" in res.output
+        assert "<user>" in res.output
+
+        # 5. Multiple XML output folder writing error
+        res = runner.invoke(main, ["generate", "-f", "xml", "-i", template_xml, "-c", "2", "-o", "/invalid_dir_xyz/out.xml"])
+        assert res.exit_code == 1
+        assert "Error writing output file" in res.output
+
+        # 6. Multiple XML output success (saves as a single XML file wrapped in plural root tag)
+        output_xml = os.path.join(tmpdir, "out.xml")
+        res = runner.invoke(main, ["generate", "-f", "xml", "-i", template_xml, "-c", "2", "-o", output_xml])
+        assert res.exit_code == 0
+        with open(output_xml, "r", encoding="utf-8") as f:
+            content = f.read()
+        assert "<users>" in content
+        assert "<user>" in content
+
+        # 7. Multiple JSON list serialization error (rule produces a datetime)
         bad_rules = os.path.join(tmpdir, "bad_rules.json")
         with open(bad_rules, "w", encoding="utf-8") as f:
             json.dump({"rules": {"id": {"type": "faker", "provider": "date_time"}}}, f)
@@ -260,7 +283,7 @@ def test_cli_multiple_outputs_handling():
         assert res.exit_code == 1
         assert "Failed to serialize list of samples" in res.output or "Serialization error" in res.output
 
-        # 5. Multiple JSON list writing error
+        # 8. Multiple JSON list writing error
         ok_rules = os.path.join(tmpdir, "ok_rules.json")
         with open(ok_rules, "w", encoding="utf-8") as f:
             json.dump({"rules": {"id": {"type": "constant", "value": 99}}}, f)
@@ -268,7 +291,7 @@ def test_cli_multiple_outputs_handling():
         assert res.exit_code == 1
         assert "Error writing output file" in res.output
 
-        # 6. Multiple JSON printed directly to stdout
+        # 9. Multiple JSON printed directly to stdout
         res = runner.invoke(main, ["generate", "-f", "json", "-i", template_path, "-r", ok_rules, "-c", "2"])
         assert res.exit_code == 0
         parsed = json.loads(res.output)

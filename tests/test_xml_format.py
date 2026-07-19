@@ -83,8 +83,20 @@ def test_xml_formatter_wrapped_and_multiroot():
     # Already wrapped
     serialized = formatter.serialize({"user": {"id": "1"}})
     assert b"<user>" in serialized
+
+    # List of elements serialization
+    serialized_list = formatter.serialize([{"id": "1"}, {"id": "2"}])
+    assert b"<users>" in serialized_list
+    assert b"<user>" in serialized_list
+
+    # Fallback to records if root_tag is root
+    formatter.root_tag = "root"
+    serialized_fallback = formatter.serialize([{"id": "1"}])
+    assert b"<records>" in serialized_fallback
+    assert b"<root>" in serialized_fallback
     
     # Multiroot XML parse mock (returns dict with multiple keys, triggering no-unwrapping fallback)
+    formatter.root_tag = "user"
     with patch("xmltodict.parse", return_value={"root1": 1, "root2": 2}):
         res = formatter.deserialize(b"<xml></xml>")
         assert res == {"root1": 1, "root2": 2}

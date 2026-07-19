@@ -22,9 +22,13 @@ class XMLFormatter(BaseFormatter):
         try:
             pretty = kwargs.get("pretty", True)
             
+            # If data is a list, wrap under a plural root tag
+            if isinstance(data, list):
+                plural_tag = f"{self.root_tag}s" if self.root_tag != "root" else "records"
+                wrapped = {plural_tag: {self.root_tag: data}}
             # If data is already wrapped under the correct root tag, use it as is.
             # Otherwise, wrap it under self.root_tag.
-            if isinstance(data, dict) and len(data) == 1 and list(data.keys())[0] == self.root_tag:
+            elif isinstance(data, dict) and len(data) == 1 and list(data.keys())[0] == self.root_tag:
                 wrapped = data
             else:
                 wrapped = {self.root_tag: data}
