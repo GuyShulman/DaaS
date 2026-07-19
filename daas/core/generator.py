@@ -18,9 +18,9 @@ class TemplateGenerator:
         if not path:
             logger.info("Starting template traversal for generation.")
 
-        # 1. Check if there is an explicit rule for the current path
+        # 1. Check if there is an explicit rule for the current path that generates a value
         rule = self.rule_engine.get_rule(path)
-        if rule is not None:
+        if rule is not None and "type" in rule:
             logger.debug("Rule found for path '%s': %s", path or "<root>", rule)
             val = self.rule_engine.evaluate(rule, default_value=template)
             logger.debug("Evaluated rule for path '%s' -> %s", path or "<root>", val)

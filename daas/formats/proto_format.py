@@ -14,6 +14,7 @@ class ProtobufFormatter(BaseFormatter):
         Serialize Python dict to Protobuf binary bytes.
         Requires 'proto_path' and 'message_name' in kwargs.
         """
+        super().serialize(data, **kwargs)
         proto_path = kwargs.get("proto_path")
         message_name = kwargs.get("message_name")
         if not proto_path or not message_name:
@@ -42,6 +43,7 @@ class ProtobufFormatter(BaseFormatter):
         Deserialize Protobuf binary bytes to a Python dict.
         Requires 'proto_path' and 'message_name' in kwargs.
         """
+        super().deserialize(data, **kwargs)
         proto_path = kwargs.get("proto_path")
         message_name = kwargs.get("message_name")
         if not proto_path or not message_name:

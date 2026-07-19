@@ -63,3 +63,28 @@ def test_xml_generation_end_to_end():
     assert b"<user>" in serialized_xml
     assert b"<id>" in serialized_xml
     assert b"<name>Modified Name</name>" in serialized_xml
+
+def test_xml_formatter_errors():
+    import pytest
+    formatter = FormatterRegistry.get("xml")()
+    # 1. Deserialize invalid XML
+    with pytest.raises(Exception):
+        formatter.deserialize(b"<invalid_xml_data")
+        
+    # 2. Serialize invalid dict structure
+    with pytest.raises(Exception):
+        formatter.serialize({None: "invalid"})
+
+def test_xml_formatter_wrapped_and_multiroot():
+    from unittest.mock import patch
+    formatter = FormatterRegistry.get("xml")()
+    formatter.root_tag = "user"
+    
+    # Already wrapped
+    serialized = formatter.serialize({"user": {"id": "1"}})
+    assert b"<user>" in serialized
+    
+    # Multiroot XML parse mock (returns dict with multiple keys, triggering no-unwrapping fallback)
+    with patch("xmltodict.parse", return_value={"root1": 1, "root2": 2}):
+        res = formatter.deserialize(b"<xml></xml>")
+        assert res == {"root1": 1, "root2": 2}
