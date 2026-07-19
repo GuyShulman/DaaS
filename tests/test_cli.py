@@ -274,3 +274,29 @@ def test_cli_multiple_outputs_handling():
         parsed = json.loads(res.output)
         assert isinstance(parsed, list)
         assert len(parsed) == 2
+
+def test_cli_formatter_registry_exception():
+    from unittest.mock import patch
+    runner = CliRunner()
+    with tempfile.TemporaryDirectory() as tmpdir:
+        template_path = os.path.join(tmpdir, "template.json")
+        with open(template_path, "w", encoding="utf-8") as f:
+            json.dump({"id": 1}, f)
+        
+        with patch("daas.core.registry.FormatterRegistry.get", side_effect=Exception("Mocked registry error")):
+            res = runner.invoke(main, ["generate", "-f", "json", "-i", template_path])
+            assert res.exit_code == 1
+
+def test_cli_main_block():
+    import runpy
+    import sys
+    import pytest
+    cached_mod = sys.modules.get("daas.cli")
+    if "daas.cli" in sys.modules:
+        del sys.modules["daas.cli"]
+    try:
+        with pytest.raises(SystemExit):
+            runpy.run_module("daas.cli", run_name="__main__")
+    finally:
+        if cached_mod is not None:
+            sys.modules["daas.cli"] = cached_mod

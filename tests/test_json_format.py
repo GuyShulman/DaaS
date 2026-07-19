@@ -48,3 +48,25 @@ def test_registry_dynamic_loading_and_errors():
         # Restore original registry
         FormatterRegistry._registry.clear()
         FormatterRegistry._registry.update(original)
+
+def test_registry_dynamic_loading_import_errors():
+    import pytest
+    from unittest.mock import patch
+    
+    original_import = __import__
+    def mock_import(name, *args, **kwargs):
+        if "daas.formats" in name:
+            raise ImportError("mocked import error")
+        return original_import(name, *args, **kwargs)
+        
+    with patch("builtins.__import__", side_effect=mock_import):
+        original = dict(FormatterRegistry._registry)
+        FormatterRegistry._registry.clear()
+        try:
+            with pytest.raises(ValueError):
+                FormatterRegistry.get("json")
+        finally:
+            FormatterRegistry._registry.update(original)
+            
+        res = FormatterRegistry.list_formats()
+        assert isinstance(res, list)
