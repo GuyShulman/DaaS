@@ -22,9 +22,13 @@ class XMLFormatter(BaseFormatter):
         try:
             pretty = kwargs.get("pretty", True)
             
+            # If data is a list, wrap under a plural root tag
+            if isinstance(data, list):
+                plural_tag = f"{self.root_tag}s" if self.root_tag != "root" else "records"
+                wrapped = {plural_tag: {self.root_tag: data}}
             # If data is already wrapped under the correct root tag, use it as is.
             # Otherwise, wrap it under self.root_tag.
-            if isinstance(data, dict) and len(data) == 1 and list(data.keys())[0] == self.root_tag:
+            elif isinstance(data, dict) and len(data) == 1 and list(data.keys())[0] == self.root_tag:
                 wrapped = data
             else:
                 wrapped = {self.root_tag: data}
@@ -51,4 +55,29 @@ class XMLFormatter(BaseFormatter):
             return parsed
         except Exception as e:
             logger.error("XML deserialization failed: %s", e)
+            raise
+
+    def validate_schema(self, data: Any, schema_path: str) -> None:
+        """
+        Validate XML data against an XSD schema file.
+        data can be either bytes (serialized XML), string, or a dictionary.
+        """
+        logger.info("Validating XML data against XSD schema '%s'...", schema_path)
+        try:
+            import xmlschema
+            if isinstance(data, dict):
+                logger.debug("Validating parsed dictionary by serializing it to XML bytes first...")
+                xml_bytes = self.serialize(data)
+            elif isinstance(data, bytes):
+                xml_bytes = data
+            elif isinstance(data, str):
+                xml_bytes = data.encode("utf-8")
+            else:
+                raise TypeError("XML data to validate must be bytes, string, or dictionary.")
+                
+            xsd = xmlschema.XMLSchema(schema_path)
+            xsd.validate(xml_bytes.decode("utf-8"))
+            logger.info("XML schema validation succeeded.")
+        except Exception as e:
+            logger.error("XML schema validation failed: %s", e)
             raise

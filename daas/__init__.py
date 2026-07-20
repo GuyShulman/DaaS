@@ -3,3 +3,5 @@
 import daas.formats.json_format
 import daas.formats.proto_format
 import daas.formats.xml_format
+import daas.formats.csv_format
+

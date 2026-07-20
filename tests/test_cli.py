@@ -163,6 +163,11 @@ def test_cli_validation_errors():
     assert res.exit_code != 0
     assert "JSON format requires --input" in res.output
 
+    # 5. Mutual exclusivity (specifying both --output-file and --output-dir)
+    res = runner.invoke(main, ["generate", "-f", "json", "-o", "f.json", "-d", "d"])
+    assert res.exit_code != 0
+    assert "Cannot specify both --output-file / -o and --output-dir / -d." in res.output
+
 def test_cli_file_loading_and_parsing_errors():
     runner = CliRunner()
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -190,7 +195,7 @@ def test_cli_file_loading_and_parsing_errors():
         proto_path = os.path.join(tmpdir, "cli_err.proto")
         with open(proto_path, "w", encoding="utf-8") as f:
             f.write('syntax = "proto3"; message ErrSimple { int32 val = 1; }')
-        res = runner.invoke(main, ["generate", "-f", "protobuf", "-p", proto_path, "-m", "Nonexistent"])
+        res = runner.invoke(main, ["generate", "-f", "protobuf", "-p", proto_path, "-m", "Nonexistent", "-o", os.path.join(tmpdir, "out.bin")])
         assert res.exit_code == 1
         assert "Error constructing default protobuf template" in res.output
 
@@ -213,17 +218,18 @@ def test_cli_serialization_and_writing_errors():
         ok_rules = os.path.join(tmpdir, "ok_rules.json")
         with open(ok_rules, "w", encoding="utf-8") as f:
             json.dump({"rules": {"id": {"type": "constant", "value": 99}}}, f)
-        res = runner.invoke(main, ["generate", "-f", "json", "-i", template_path, "-r", ok_rules, "-o", "/invalid_dir_xyz/out.json"])
+        invalid_file = os.path.join(tmpdir, "invalid*file.json")
+        res = runner.invoke(main, ["generate", "-f", "json", "-i", template_path, "-r", ok_rules, "-o", invalid_file])
         assert res.exit_code == 1
         assert "Error writing output file" in res.output
 
-        # 3. Cannot print binary Protobuf directly to stdout
+        # 3. Protobuf requires output target (UsageError, exit code 2)
         proto_path = os.path.join(tmpdir, "cli_ser.proto")
         with open(proto_path, "w", encoding="utf-8") as f:
             f.write('syntax = "proto3"; message SerSimple { int32 val = 1; }')
         res = runner.invoke(main, ["generate", "-f", "protobuf", "-p", proto_path, "-m", "SerSimple"])
-        assert res.exit_code == 1
-        assert "Cannot print binary Protobuf directly to stdout" in res.output
+        assert res.exit_code == 2
+        assert "Protobuf format requires --output-file / -o" in res.output
 
 def test_cli_multiple_outputs_handling():
     runner = CliRunner()
@@ -235,45 +241,128 @@ def test_cli_multiple_outputs_handling():
         with open(proto_path, "w", encoding="utf-8") as f:
             f.write('syntax = "proto3"; message MultiSimple { int32 val = 1; }')
 
-        # 1. Multiple Protobuf output without output path option
+        # 1. Multiple Protobuf output without output target option
         res = runner.invoke(main, ["generate", "-f", "protobuf", "-p", proto_path, "-m", "MultiSimple", "-c", "2"])
-        assert res.exit_code == 1
-        assert "For multiple Protobuf samples, --output / -o is required" in res.output
+        assert res.exit_code == 2
+        assert "Protobuf format requires --output-file / -o or --output-dir / -d" in res.output
 
-        # 2. Multiple Protobuf output folder writing error
-        res = runner.invoke(main, ["generate", "-f", "protobuf", "-p", proto_path, "-m", "MultiSimple", "-c", "2", "-o", "/invalid_dir_xyz/out.bin"])
+        # 2. Multiple Protobuf output with single-file error
+        res = runner.invoke(main, ["generate", "-f", "protobuf", "-p", proto_path, "-m", "MultiSimple", "-c", "2", "-o", "out.bin"])
+        assert res.exit_code == 2
+        assert "Protobuf format does not support writing multiple samples to a single file" in res.output
+
+        # 3. Multiple Protobuf output folder writing error
+        existing_file = os.path.join(tmpdir, "existing_proto.txt")
+        with open(existing_file, "w") as f:
+            f.write("existing")
+        bad_proto_dir = os.path.join(existing_file, "nested")
+        res = runner.invoke(main, ["generate", "-f", "protobuf", "-p", proto_path, "-m", "MultiSimple", "-c", "2", "-d", bad_proto_dir])
+        assert res.exit_code == 1
+        assert "Error creating output directory" in res.output
+
+        # 3b. Multiple Protobuf output serialization/writing loop failure
+        output_dir_loop_err = os.path.join(tmpdir, "proto_loop_err")
+        os.makedirs(output_dir_loop_err, exist_ok=True)
+        os.makedirs(os.path.join(output_dir_loop_err, "sample_1.bin"), exist_ok=True)
+        res = runner.invoke(main, ["generate", "-f", "protobuf", "-p", proto_path, "-m", "MultiSimple", "-c", "2", "-d", output_dir_loop_err])
         assert res.exit_code == 1
         assert "Serialization/writing error for sample" in res.output
 
-        # 3. Multiple Protobuf output success
-        output_bin = os.path.join(tmpdir, "out.bin")
-        res = runner.invoke(main, ["generate", "-f", "protobuf", "-p", proto_path, "-m", "MultiSimple", "-c", "2", "-o", output_bin])
+        # 4. Multiple Protobuf output success
+        output_dir = os.path.join(tmpdir, "proto_out")
+        res = runner.invoke(main, ["generate", "-f", "protobuf", "-p", proto_path, "-m", "MultiSimple", "-c", "2", "-d", output_dir])
         assert res.exit_code == 0
-        assert os.path.exists(os.path.join(tmpdir, "out_1.bin"))
-        assert os.path.exists(os.path.join(tmpdir, "out_2.bin"))
+        assert os.path.exists(os.path.join(output_dir, "sample_1.bin"))
+        assert os.path.exists(os.path.join(output_dir, "sample_2.bin"))
 
-        # 4. Multiple JSON list serialization error (rule produces a datetime)
+        # 5. Multiple XML output without output path option (succeeds and prints plural-wrapped XML to stdout)
+        template_xml = os.path.join(tmpdir, "template.xml")
+        with open(template_xml, "w", encoding="utf-8") as f:
+            f.write("<user><id>1</id></user>")
+        res = runner.invoke(main, ["generate", "-f", "xml", "-i", template_xml, "-c", "2"])
+        assert res.exit_code == 0
+        assert "<users>" in res.output
+        assert "<user>" in res.output
+
+        # 6. Multiple XML output folder creation writing error
+        existing_xml_file = os.path.join(tmpdir, "existing_xml.txt")
+        with open(existing_xml_file, "w") as f:
+            f.write("existing")
+        bad_xml_dir = os.path.join(existing_xml_file, "nested")
+        res = runner.invoke(main, ["generate", "-f", "xml", "-i", template_xml, "-c", "2", "-d", bad_xml_dir])
+        assert res.exit_code == 1
+        assert "Error creating output directory" in res.output
+
+        # 7. Multiple XML output directory success
+        xml_dir = os.path.join(tmpdir, "xml_out")
+        res = runner.invoke(main, ["generate", "-f", "xml", "-i", template_xml, "-c", "2", "-d", xml_dir])
+        assert res.exit_code == 0
+        assert os.path.exists(os.path.join(xml_dir, "template_1.xml"))
+        assert os.path.exists(os.path.join(xml_dir, "template_2.xml"))
+
+        # 8. Multiple XML output success (saves as a single XML file wrapped in plural root tag)
+        output_xml = os.path.join(tmpdir, "out.xml")
+        res = runner.invoke(main, ["generate", "-f", "xml", "-i", template_xml, "-c", "2", "-o", output_xml])
+        assert res.exit_code == 0
+        with open(output_xml, "r", encoding="utf-8") as f:
+            content = f.read()
+        assert "<users>" in content
+        assert "<user>" in content
+
+        # 9. Multiple JSON list serialization error (rule produces a datetime)
         bad_rules = os.path.join(tmpdir, "bad_rules.json")
         with open(bad_rules, "w", encoding="utf-8") as f:
             json.dump({"rules": {"id": {"type": "faker", "provider": "date_time"}}}, f)
         res = runner.invoke(main, ["generate", "-f", "json", "-i", template_path, "-r", bad_rules, "-c", "2"])
         assert res.exit_code == 1
-        assert "Failed to serialize list of samples" in res.output or "Serialization error" in res.output
+        assert "Serialization error" in res.output
 
-        # 5. Multiple JSON list writing error
+        # 10. Multiple JSON list writing error
         ok_rules = os.path.join(tmpdir, "ok_rules.json")
         with open(ok_rules, "w", encoding="utf-8") as f:
             json.dump({"rules": {"id": {"type": "constant", "value": 99}}}, f)
-        res = runner.invoke(main, ["generate", "-f", "json", "-i", template_path, "-r", ok_rules, "-c", "2", "-o", "/invalid_dir_xyz/out.json"])
+        invalid_file_multi = os.path.join(tmpdir, "invalid*file_multi.json")
+        res = runner.invoke(main, ["generate", "-f", "json", "-i", template_path, "-r", ok_rules, "-c", "2", "-o", invalid_file_multi])
         assert res.exit_code == 1
         assert "Error writing output file" in res.output
 
-        # 6. Multiple JSON printed directly to stdout
+        # 11. Multiple JSON printed directly to stdout
         res = runner.invoke(main, ["generate", "-f", "json", "-i", template_path, "-r", ok_rules, "-c", "2"])
         assert res.exit_code == 0
         parsed = json.loads(res.output)
         assert isinstance(parsed, list)
         assert len(parsed) == 2
+
+        # 12. Multiple JSON directory success
+        json_dir = os.path.join(tmpdir, "json_out")
+        res = runner.invoke(main, ["generate", "-f", "json", "-i", template_path, "-r", ok_rules, "-c", "2", "-d", json_dir])
+        assert res.exit_code == 0
+        assert os.path.exists(os.path.join(json_dir, "template_1.json"))
+        assert os.path.exists(os.path.join(json_dir, "template_2.json"))
+
+        # 13. CSV single file success
+        template_csv = os.path.join(tmpdir, "template.csv")
+        with open(template_csv, "w", encoding="utf-8") as f:
+            f.write("id,name\n1,Jane\n")
+        output_csv = os.path.join(tmpdir, "out.csv")
+        res = runner.invoke(main, ["generate", "-f", "csv", "-i", template_csv, "-r", ok_rules, "-c", "2", "-o", output_csv])
+        assert res.exit_code == 0
+        with open(output_csv, "r", encoding="utf-8") as f:
+            csv_content = f.read()
+        assert "id" in csv_content
+        assert "99" in csv_content
+
+        # 14. CSV directory success
+        csv_dir = os.path.join(tmpdir, "csv_out")
+        res = runner.invoke(main, ["generate", "-f", "csv", "-i", template_csv, "-r", ok_rules, "-c", "2", "-d", csv_dir])
+        assert res.exit_code == 0
+        assert os.path.exists(os.path.join(csv_dir, "template_1.csv"))
+        assert os.path.exists(os.path.join(csv_dir, "template_2.csv"))
+
+        # 15. CSV validation schema rejection (exit code 2)
+        res = runner.invoke(main, ["generate", "-f", "csv", "-i", template_csv, "-r", ok_rules, "-s", template_csv])
+        assert res.exit_code == 2
+        assert "CSV format does not support --schema" in res.output
 
 def test_cli_formatter_registry_exception():
     from unittest.mock import patch

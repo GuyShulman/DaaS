@@ -22,16 +22,22 @@ def main(verbose):
 @click.option('--format', '-f', type=click.Choice(FormatterRegistry.list_formats(), case_sensitive=False), required=True, help="Target file format.")
 @click.option('--input', '-i', type=click.Path(exists=True, dir_okay=False), required=False, help="Path to input template file.")
 @click.option('--rules', '-r', type=click.Path(exists=True, dir_okay=False), required=False, help="Path to JSON file specifying custom field generation rules.")
-@click.option('--output', '-o', type=click.Path(dir_okay=False), required=False, help="Path to write the generated output file.")
+@click.option('--output-file', '-o', type=click.Path(dir_okay=False), required=False, help="Path to write the generated output file.")
+@click.option('--output-dir', '-d', type=click.Path(file_okay=False), required=False, help="Directory to save each generated sample as an individual file.")
 @click.option('--proto', '-p', type=click.Path(exists=True, dir_okay=False), required=False, help="Path to .proto file (required for protobuf).")
 @click.option('--message', '-m', type=str, required=False, help="Name of Protobuf message (required for protobuf).")
 @click.option('--count', '-c', type=int, default=1, show_default=True, help="Number of samples to generate.")
-def generate(format, input, rules, output, proto, message, count):
+@click.option('--schema', '-s', type=click.Path(exists=True, dir_okay=False), required=False, help="Path to JSON Schema (.json) or XML Schema (.xsd) for output validation.")
+def generate(format, input, rules, output_file, output_dir, proto, message, count, schema):
     """Generate mock data objects from a template file and generation rules."""
     format_lower = format.lower()
     logger.info("Starting generation process. Format: %s, Count: %d", format, count)
     
     # Input validation checks
+    if output_file and output_dir:
+        logger.error("Both output_file and output_dir options were specified.")
+        raise click.UsageError("Cannot specify both --output-file / -o and --output-dir / -d.")
+
     if format_lower == "protobuf":
         if not proto:
             logger.error("Protobuf format selected but no proto file path (--proto) provided.")
@@ -39,6 +45,20 @@ def generate(format, input, rules, output, proto, message, count):
         if not message:
             logger.error("Protobuf format selected but no message name (--message) provided.")
             raise click.UsageError("Protobuf format requires --message / -m type name to be specified.")
+        if schema:
+            logger.error("Protobuf format selected with a schema option.")
+            raise click.UsageError("Protobuf format does not support --schema / -s. Use --proto for protobuf schemas.")
+        if count > 1 and output_file:
+            logger.error("Protobuf format does not support single-file output for multiple samples.")
+            raise click.UsageError("Protobuf format does not support writing multiple samples to a single file. Use --output-dir / -d instead.")
+        if not output_file and not output_dir:
+            logger.error("Protobuf format requires output target for binary serialization.")
+            raise click.UsageError("Protobuf format requires --output-file / -o or --output-dir / -d to save binary outputs.")
+
+    if format_lower == "csv":
+        if schema:
+            logger.error("CSV format selected with a schema option.")
+            raise click.UsageError("CSV format does not support --schema / -s.")
 
     # 1. Load custom rules
     rules_dict = {}
@@ -106,8 +126,8 @@ def generate(format, input, rules, output, proto, message, count):
                 click.echo(f"Error constructing default protobuf template: {e}", err=True)
                 sys.exit(1)
         else:
-            logger.error("No template provided for JSON generator.")
-            raise click.UsageError("JSON format requires --input / -i template file.")
+            logger.error("No template provided for %s generator.", format_lower)
+            raise click.UsageError(f"{format.upper()} format requires --input / -i template file.")
 
     # 3. Generate mock samples
     logger.info("Generating %d sample(s)...", count)
@@ -117,88 +137,82 @@ def generate(format, input, rules, output, proto, message, count):
         samples.append(generator.generate(template_dict))
     logger.info("Successfully generated all mock samples.")
 
-    # 4. Format and save/print results
-    if count == 1:
-        single_sample = samples[0]
-        logger.info("Serializing generated sample...")
+    # Optional Schema Validation
+    if schema:
+        logger.info("Performing optional schema validation on generated samples...")
         try:
-            if format_lower == "protobuf":
-                serialized_bytes = formatter.serialize(single_sample, proto_path=proto, message_name=message)
-            else:
-                serialized_bytes = formatter.serialize(single_sample)
+            for sample in samples:
+                formatter.validate_schema(sample, schema)
+            logger.info("Successfully validated all generated samples.")
         except Exception as e:
-            logger.error("Failed to serialize sample: %s", e)
-            click.echo(f"Serialization error: {e}", err=True)
+            logger.error("Schema validation failed: %s", e)
+            click.echo(f"Schema validation error: {e}", err=True)
             sys.exit(1)
 
-        if output:
-            logger.info("Writing output to '%s'...", output)
+    # 4. Format and save/print results
+    if output_dir:
+        logger.info("Saving %d sample(s) individually to directory '%s'...", count, output_dir)
+        try:
+            os.makedirs(output_dir, exist_ok=True)
+        except Exception as e:
+            logger.error("Failed to create output directory '%s': %s", output_dir, e)
+            click.echo(f"Error creating output directory: {e}", err=True)
+            sys.exit(1)
+        
+        if input:
+            base_name = os.path.splitext(os.path.basename(input))[0]
+        else:
+            base_name = "sample"
+            
+        ext = "bin" if format_lower == "protobuf" else format_lower
+        
+        for idx, sample in enumerate(samples, start=1):
+            filename = f"{base_name}_{idx}.{ext}"
+            filepath = os.path.join(output_dir, filename)
+            logger.debug("Serializing and writing sample %d/%d to '%s'...", idx, count, filepath)
             try:
-                with open(output, "wb") as outf:
+                if format_lower == "protobuf":
+                    serialized_bytes = formatter.serialize(sample, proto_path=proto, message_name=message)
+                else:
+                    serialized_bytes = formatter.serialize(sample)
+                with open(filepath, "wb") as outf:
                     outf.write(serialized_bytes)
-                logger.info("Successfully wrote output file '%s'.", output)
-                click.echo(f"Successfully generated 1 sample in {format_lower} format to '{output}'.")
             except Exception as e:
-                logger.error("Failed to write output to file '%s': %s", output, e)
+                logger.error("Failed to serialize or write sample %d: %s", idx, e)
+                click.echo(f"Serialization/writing error for sample {idx}: {e}", err=True)
+                sys.exit(1)
+        
+        logger.info("Successfully wrote all samples to directory '%s'.", output_dir)
+        click.echo(f"Successfully generated {count} samples in {format_lower} format to '{output_dir}'.")
+
+    else:
+        to_serialize = samples[0] if count == 1 else samples
+        
+        logger.info("Serializing generated sample data...")
+        try:
+            if format_lower == "protobuf":
+                serialized_bytes = formatter.serialize(to_serialize, proto_path=proto, message_name=message)
+            else:
+                serialized_bytes = formatter.serialize(to_serialize)
+        except Exception as e:
+            logger.error("Failed to serialize sample data: %s", e)
+            click.echo(f"Serialization error: {e}", err=True)
+            sys.exit(1)
+            
+        if output_file:
+            logger.info("Writing output to file '%s'...", output_file)
+            try:
+                with open(output_file, "wb") as outf:
+                    outf.write(serialized_bytes)
+                logger.info("Successfully wrote output file '%s'.", output_file)
+                click.echo(f"Successfully generated {count} sample(s) in {format_lower} format to '{output_file}'.")
+            except Exception as e:
+                logger.error("Failed to write output to file '%s': %s", output_file, e)
                 click.echo(f"Error writing output file: {e}", err=True)
                 sys.exit(1)
         else:
-            if format_lower == "protobuf":
-                logger.error("Attempted to print binary Protobuf directly to console (stdout).")
-                click.echo("Cannot print binary Protobuf directly to stdout. Please specify --output / -o file path.")
-                sys.exit(1)
-            else:
-                logger.debug("Printing generated JSON to console.")
-                click.echo(serialized_bytes.decode("utf-8"))
-    else:
-        if format_lower == "protobuf":
-            if not output:
-                logger.error("Attempted to generate multiple Protobuf files without specifying --output / -o path.")
-                click.echo("For multiple Protobuf samples, --output / -o is required to write indexed files.", err=True)
-                sys.exit(1)
-            
-            dir_name = os.path.dirname(output)
-            base_name = os.path.basename(output)
-            name_part, ext_part = os.path.splitext(base_name)
-            logger.info("Writing multiple Protobuf binary outputs to '%s' with index suffixes...", dir_name or ".")
-            
-            for idx, sample in enumerate(samples, start=1):
-                indexed_filename = f"{name_part}_{idx}{ext_part}"
-                indexed_path = os.path.join(dir_name, indexed_filename) if dir_name else indexed_filename
-                logger.debug("Writing sample %d to '%s'...", idx, indexed_path)
-                try:
-                    serialized_bytes = formatter.serialize(sample, proto_path=proto, message_name=message)
-                    with open(indexed_path, "wb") as outf:
-                        outf.write(serialized_bytes)
-                except Exception as e:
-                    logger.error("Failed to serialize or write sample %d: %s", idx, e)
-                    click.echo(f"Serialization/writing error for sample {idx}: {e}", err=True)
-                    sys.exit(1)
-            logger.info("Successfully wrote all multiple Protobuf indexed output files.")
-            click.echo(f"Successfully generated {count} samples to files matching '{name_part}_<idx>{ext_part}'.")
-        else:
-            logger.info("Serializing list of generated JSON samples...")
-            try:
-                serialized_bytes = formatter.serialize(samples)
-            except Exception as e:
-                logger.error("Failed to serialize list of samples: %s", e)
-                click.echo(f"Serialization error: {e}", err=True)
-                sys.exit(1)
-
-            if output:
-                logger.info("Writing JSON array output to '%s'...", output)
-                try:
-                    with open(output, "wb") as outf:
-                        outf.write(serialized_bytes)
-                    logger.info("Successfully wrote JSON array output file '%s'.", output)
-                    click.echo(f"Successfully generated {count} samples in JSON list to '{output}'.")
-                except Exception as e:
-                    logger.error("Failed to write JSON array output to file '%s': %s", output, e)
-                    click.echo(f"Error writing output file: {e}", err=True)
-                    sys.exit(1)
-            else:
-                logger.debug("Printing multiple generated JSON samples array to console.")
-                click.echo(serialized_bytes.decode("utf-8"))
+            logger.debug("Printing generated %s output to console.", format.upper())
+            click.echo(serialized_bytes.decode("utf-8"))
 
 if __name__ == '__main__':  # pragma: no cover
     main()
