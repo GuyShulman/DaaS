@@ -26,6 +26,7 @@ class FormatterRegistry:
                 import daas.formats.json_format
                 import daas.formats.proto_format
                 import daas.formats.xml_format
+                import daas.formats.csv_format
             except ImportError:  # pragma: no cover
                 pass
 
@@ -43,6 +44,7 @@ class FormatterRegistry:
             import daas.formats.json_format
             import daas.formats.proto_format
             import daas.formats.xml_format
+            import daas.formats.csv_format
         except ImportError:  # pragma: no cover
             pass
         return list(cls._registry.keys())

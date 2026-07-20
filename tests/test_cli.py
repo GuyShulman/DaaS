@@ -340,6 +340,30 @@ def test_cli_multiple_outputs_handling():
         assert os.path.exists(os.path.join(json_dir, "template_1.json"))
         assert os.path.exists(os.path.join(json_dir, "template_2.json"))
 
+        # 13. CSV single file success
+        template_csv = os.path.join(tmpdir, "template.csv")
+        with open(template_csv, "w", encoding="utf-8") as f:
+            f.write("id,name\n1,Jane\n")
+        output_csv = os.path.join(tmpdir, "out.csv")
+        res = runner.invoke(main, ["generate", "-f", "csv", "-i", template_csv, "-r", ok_rules, "-c", "2", "-o", output_csv])
+        assert res.exit_code == 0
+        with open(output_csv, "r", encoding="utf-8") as f:
+            csv_content = f.read()
+        assert "id" in csv_content
+        assert "99" in csv_content
+
+        # 14. CSV directory success
+        csv_dir = os.path.join(tmpdir, "csv_out")
+        res = runner.invoke(main, ["generate", "-f", "csv", "-i", template_csv, "-r", ok_rules, "-c", "2", "-d", csv_dir])
+        assert res.exit_code == 0
+        assert os.path.exists(os.path.join(csv_dir, "template_1.csv"))
+        assert os.path.exists(os.path.join(csv_dir, "template_2.csv"))
+
+        # 15. CSV validation schema rejection (exit code 2)
+        res = runner.invoke(main, ["generate", "-f", "csv", "-i", template_csv, "-r", ok_rules, "-s", template_csv])
+        assert res.exit_code == 2
+        assert "CSV format does not support --schema" in res.output
+
 def test_cli_formatter_registry_exception():
     from unittest.mock import patch
     runner = CliRunner()

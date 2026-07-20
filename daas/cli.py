@@ -55,6 +55,11 @@ def generate(format, input, rules, output_file, output_dir, proto, message, coun
             logger.error("Protobuf format requires output target for binary serialization.")
             raise click.UsageError("Protobuf format requires --output-file / -o or --output-dir / -d to save binary outputs.")
 
+    if format_lower == "csv":
+        if schema:
+            logger.error("CSV format selected with a schema option.")
+            raise click.UsageError("CSV format does not support --schema / -s.")
+
     # 1. Load custom rules
     rules_dict = {}
     if rules:
