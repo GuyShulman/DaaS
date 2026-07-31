@@ -164,9 +164,9 @@ def test_cli_validation_errors():
     assert "JSON format requires --input" in res.output
 
     # 5. Mutual exclusivity (specifying both --output-file and --output-dir)
-    res = runner.invoke(main, ["generate", "-f", "json", "-o", "f.json", "-d", "d"])
+    res = runner.invoke(main, ["generate", "-f", "json", "-o", "f.json", "-od", "d"])
     assert res.exit_code != 0
-    assert "Cannot specify both --output-file / -o and --output-dir / -d." in res.output
+    assert "Cannot specify both --output-file / -o and --output-dir / -od." in res.output
 
 def test_cli_file_loading_and_parsing_errors():
     runner = CliRunner()
@@ -223,13 +223,16 @@ def test_cli_serialization_and_writing_errors():
         assert res.exit_code == 1
         assert "Error writing output file" in res.output
 
-        # 3. Protobuf requires output target (UsageError, exit code 2)
+        # 3. Protobuf single sample to stdout (no output file required, prints binary directly)
         proto_path = os.path.join(tmpdir, "cli_ser.proto")
         with open(proto_path, "w", encoding="utf-8") as f:
             f.write('syntax = "proto3"; message SerSimple { int32 val = 1; }')
-        res = runner.invoke(main, ["generate", "-f", "protobuf", "-p", proto_path, "-m", "SerSimple"])
-        assert res.exit_code == 2
-        assert "Protobuf format requires --output-file / -o" in res.output
+        template_proto = os.path.join(tmpdir, "template_proto.json")
+        with open(template_proto, "w", encoding="utf-8") as f:
+            json.dump({"val": 999}, f)
+        res = runner.invoke(main, ["generate", "-f", "protobuf", "-i", template_proto, "-p", proto_path, "-m", "SerSimple"])
+        assert res.exit_code == 0
+        assert len(res.stdout_bytes) > 0
 
 def test_cli_multiple_outputs_handling():
     runner = CliRunner()
@@ -241,22 +244,19 @@ def test_cli_multiple_outputs_handling():
         with open(proto_path, "w", encoding="utf-8") as f:
             f.write('syntax = "proto3"; message MultiSimple { int32 val = 1; }')
 
-        # 1. Multiple Protobuf output without output target option
+        # 1. Multiple Protobuf output without output target option (UsageError, exit code 2)
         res = runner.invoke(main, ["generate", "-f", "protobuf", "-p", proto_path, "-m", "MultiSimple", "-c", "2"])
         assert res.exit_code == 2
-        assert "Protobuf format requires --output-file / -o or --output-dir / -d" in res.output
+        assert "Protobuf format does not support outputting multiple samples to a single file or stdout stream" in res.output
 
-        # 2. Multiple Protobuf output with single-file error
+        # 2. Multiple Protobuf output with single-file error (UsageError, exit code 2)
         res = runner.invoke(main, ["generate", "-f", "protobuf", "-p", proto_path, "-m", "MultiSimple", "-c", "2", "-o", "out.bin"])
         assert res.exit_code == 2
-        assert "Protobuf format does not support writing multiple samples to a single file" in res.output
+        assert "Protobuf format does not support outputting multiple samples to a single file or stdout stream" in res.output
 
         # 3. Multiple Protobuf output folder writing error
-        existing_file = os.path.join(tmpdir, "existing_proto.txt")
-        with open(existing_file, "w") as f:
-            f.write("existing")
-        bad_proto_dir = os.path.join(existing_file, "nested")
-        res = runner.invoke(main, ["generate", "-f", "protobuf", "-p", proto_path, "-m", "MultiSimple", "-c", "2", "-d", bad_proto_dir])
+        bad_proto_dir = os.path.join(tmpdir, "invalid?proto_dir")
+        res = runner.invoke(main, ["generate", "-f", "protobuf", "-p", proto_path, "-m", "MultiSimple", "-c", "2", "-od", bad_proto_dir])
         assert res.exit_code == 1
         assert "Error creating output directory" in res.output
 
@@ -264,13 +264,13 @@ def test_cli_multiple_outputs_handling():
         output_dir_loop_err = os.path.join(tmpdir, "proto_loop_err")
         os.makedirs(output_dir_loop_err, exist_ok=True)
         os.makedirs(os.path.join(output_dir_loop_err, "sample_1.bin"), exist_ok=True)
-        res = runner.invoke(main, ["generate", "-f", "protobuf", "-p", proto_path, "-m", "MultiSimple", "-c", "2", "-d", output_dir_loop_err])
+        res = runner.invoke(main, ["generate", "-f", "protobuf", "-p", proto_path, "-m", "MultiSimple", "-c", "2", "-od", output_dir_loop_err])
         assert res.exit_code == 1
         assert "Serialization/writing error for sample" in res.output
 
         # 4. Multiple Protobuf output success
         output_dir = os.path.join(tmpdir, "proto_out")
-        res = runner.invoke(main, ["generate", "-f", "protobuf", "-p", proto_path, "-m", "MultiSimple", "-c", "2", "-d", output_dir])
+        res = runner.invoke(main, ["generate", "-f", "protobuf", "-p", proto_path, "-m", "MultiSimple", "-c", "2", "-od", output_dir])
         assert res.exit_code == 0
         assert os.path.exists(os.path.join(output_dir, "sample_1.bin"))
         assert os.path.exists(os.path.join(output_dir, "sample_2.bin"))
@@ -285,17 +285,14 @@ def test_cli_multiple_outputs_handling():
         assert "<user>" in res.output
 
         # 6. Multiple XML output folder creation writing error
-        existing_xml_file = os.path.join(tmpdir, "existing_xml.txt")
-        with open(existing_xml_file, "w") as f:
-            f.write("existing")
-        bad_xml_dir = os.path.join(existing_xml_file, "nested")
-        res = runner.invoke(main, ["generate", "-f", "xml", "-i", template_xml, "-c", "2", "-d", bad_xml_dir])
+        bad_xml_dir = os.path.join(tmpdir, "invalid?xml_dir")
+        res = runner.invoke(main, ["generate", "-f", "xml", "-i", template_xml, "-c", "2", "-od", bad_xml_dir])
         assert res.exit_code == 1
         assert "Error creating output directory" in res.output
 
         # 7. Multiple XML output directory success
         xml_dir = os.path.join(tmpdir, "xml_out")
-        res = runner.invoke(main, ["generate", "-f", "xml", "-i", template_xml, "-c", "2", "-d", xml_dir])
+        res = runner.invoke(main, ["generate", "-f", "xml", "-i", template_xml, "-c", "2", "-od", xml_dir])
         assert res.exit_code == 0
         assert os.path.exists(os.path.join(xml_dir, "template_1.xml"))
         assert os.path.exists(os.path.join(xml_dir, "template_2.xml"))
@@ -335,7 +332,7 @@ def test_cli_multiple_outputs_handling():
 
         # 12. Multiple JSON directory success
         json_dir = os.path.join(tmpdir, "json_out")
-        res = runner.invoke(main, ["generate", "-f", "json", "-i", template_path, "-r", ok_rules, "-c", "2", "-d", json_dir])
+        res = runner.invoke(main, ["generate", "-f", "json", "-i", template_path, "-r", ok_rules, "-c", "2", "-od", json_dir])
         assert res.exit_code == 0
         assert os.path.exists(os.path.join(json_dir, "template_1.json"))
         assert os.path.exists(os.path.join(json_dir, "template_2.json"))
@@ -354,7 +351,7 @@ def test_cli_multiple_outputs_handling():
 
         # 14. CSV directory success
         csv_dir = os.path.join(tmpdir, "csv_out")
-        res = runner.invoke(main, ["generate", "-f", "csv", "-i", template_csv, "-r", ok_rules, "-c", "2", "-d", csv_dir])
+        res = runner.invoke(main, ["generate", "-f", "csv", "-i", template_csv, "-r", ok_rules, "-c", "2", "-od", csv_dir])
         assert res.exit_code == 0
         assert os.path.exists(os.path.join(csv_dir, "template_1.csv"))
         assert os.path.exists(os.path.join(csv_dir, "template_2.csv"))
@@ -363,6 +360,50 @@ def test_cli_multiple_outputs_handling():
         res = runner.invoke(main, ["generate", "-f", "csv", "-i", template_csv, "-r", ok_rules, "-s", template_csv])
         assert res.exit_code == 2
         assert "CSV format does not support --schema" in res.output
+
+        # 16. Successful protobuf export
+        proto_path = os.path.join(tmpdir, "user.proto")
+        with open(proto_path, "w", encoding="utf-8") as f:
+            f.write('syntax = "proto3"; message UserMsg { int32 id = 1; }')
+        
+        from daas.core.utils import compile_and_load_proto
+        user_msg_cls = compile_and_load_proto(proto_path, "UserMsg")
+        msg = user_msg_cls()
+        msg.id = 500
+        input_bin = os.path.join(tmpdir, "user.bin")
+        with open(input_bin, "wb") as f:
+            f.write(msg.SerializeToString())
+            
+        res = runner.invoke(main, ["export", "-f", "protobuf", "-i", input_bin, "-p", proto_path, "-m", "UserMsg"])
+        assert res.exit_code == 0
+        assert "def generate_sample" in res.output
+
+        # 16b. Successful protobuf export with JSON template
+        res = runner.invoke(main, ["export", "-f", "protobuf", "-i", template_path, "-p", proto_path, "-m", "UserMsg"])
+        assert res.exit_code == 0
+        assert "def generate_sample" in res.output
+
+        # 17. daas generate with --decoded / -d (prints TextFormat to stdout!)
+        res = runner.invoke(main, ["generate", "-f", "protobuf", "-i", template_path, "-p", proto_path, "-m", "UserMsg", "-d"])
+        assert res.exit_code == 0
+        assert "id:" in res.output
+
+        # 17b. daas generate with --decoded to directory (saves as .txt files)
+        out_pb_txt = os.path.join(tmpdir, "out_pb_txt")
+        res = runner.invoke(main, ["generate", "-f", "protobuf", "-i", template_path, "-p", proto_path, "-m", "UserMsg", "-d", "-od", out_pb_txt, "-c", "2"])
+        assert res.exit_code == 0
+        file1 = os.path.join(out_pb_txt, "template_1.txt")
+        file2 = os.path.join(out_pb_txt, "template_2.txt")
+        assert os.path.exists(file1)
+        assert os.path.exists(file2)
+        with open(file1, "r", encoding="utf-8") as f:
+            assert "id:" in f.read()
+
+        # 18. daas generate with --decoded and count > 1 to stdout (prints concatenated TextFormat outputs!)
+        res = runner.invoke(main, ["generate", "-f", "protobuf", "-i", template_path, "-p", proto_path, "-m", "UserMsg", "-d", "-c", "2"])
+        assert res.exit_code == 0
+        assert res.output.count("id:") == 2
+        assert "---" in res.output
 
 def test_cli_formatter_registry_exception():
     from unittest.mock import patch
@@ -389,3 +430,124 @@ def test_cli_main_block():
     finally:
         if cached_mod is not None:
             sys.modules["daas.cli"] = cached_mod
+
+def test_cli_export_command():
+    runner = CliRunner()
+    with tempfile.TemporaryDirectory() as tmpdir:
+        template_path = os.path.join(tmpdir, "template.json")
+        with open(template_path, "w", encoding="utf-8") as f:
+            json.dump({"id": 1}, f)
+        
+        ok_rules = os.path.join(tmpdir, "ok_rules.json")
+        with open(ok_rules, "w", encoding="utf-8") as f:
+            json.dump({"rules": {"id": {"type": "constant", "value": 99}}}, f)
+
+        # 1. Export JSON directly to stdout
+        res = runner.invoke(main, ["export", "-f", "json", "-i", template_path, "-r", ok_rules])
+        assert res.exit_code == 0
+        assert "def generate_sample" in res.output
+
+        # 2. Export JSON to output file
+        output_script = os.path.join(tmpdir, "mock_gen.py")
+        res = runner.invoke(main, ["export", "-f", "json", "-i", template_path, "-r", ok_rules, "-o", output_script])
+        assert res.exit_code == 0
+        assert os.path.exists(output_script)
+        with open(output_script, "r", encoding="utf-8") as f:
+            assert "def generate_sample" in f.read()
+
+        # 3. Protobuf missing options
+        res = runner.invoke(main, ["export", "-f", "protobuf", "-i", template_path])
+        assert res.exit_code == 2
+        assert "Protobuf format requires --proto / -p" in res.output
+
+        res = runner.invoke(main, ["export", "-f", "protobuf", "-i", template_path, "-p", template_path])
+        assert res.exit_code == 2
+        assert "Protobuf format requires --message / -m" in res.output
+
+        # 4. Error loading rules file
+        bad_rules = os.path.join(tmpdir, "bad_rules.json")
+        with open(bad_rules, "w", encoding="utf-8") as f:
+            f.write("{invalid_json}")
+        res = runner.invoke(main, ["export", "-f", "json", "-i", template_path, "-r", bad_rules])
+        assert res.exit_code == 1
+        assert "Error loading rules file" in res.output
+
+        # 5. Error reading input template (aborts early with exit code 2 because of exists=True)
+        res = runner.invoke(main, ["export", "-f", "json", "-i", "/nonexistent_xyz/file.json"])
+        assert res.exit_code == 2
+        assert "does not exist" in res.output
+
+        # 6. Error deserializing template (corrupt JSON file)
+        bad_template = os.path.join(tmpdir, "bad_template.json")
+        with open(bad_template, "w", encoding="utf-8") as f:
+            f.write("{invalid_json}")
+        res = runner.invoke(main, ["export", "-f", "json", "-i", bad_template])
+        assert res.exit_code == 1
+        assert "Error deserializing template" in res.output
+
+        # 7. Error during code generation/compilation (mocked registry exception)
+        from unittest.mock import patch
+        with patch("daas.core.exporter.ExporterRegistry.get", side_effect=Exception("Exporter error")):
+            res = runner.invoke(main, ["export", "-f", "json", "-i", template_path])
+            assert res.exit_code == 1
+            assert "Export error" in res.output
+
+        # 8. Error writing to file
+        invalid_script = os.path.join(tmpdir, "invalid*file.py")
+        res = runner.invoke(main, ["export", "-f", "json", "-i", template_path, "-o", invalid_script])
+        assert res.exit_code == 1
+        assert "Error writing output file" in res.output
+
+        # 5b. Error reading template file (triggered via mock patch)
+        with patch("builtins.open", side_effect=OSError("Permission denied")):
+            res = runner.invoke(main, ["export", "-f", "json", "-i", template_path])
+            assert res.exit_code == 1
+            assert "Error reading input template file" in res.output
+
+        # 9. Successful protobuf export
+        proto_path = os.path.join(tmpdir, "user.proto")
+        with open(proto_path, "w", encoding="utf-8") as f:
+            f.write('syntax = "proto3"; message UserMsg { int32 id = 1; }')
+        
+        from daas.core.utils import compile_and_load_proto
+        user_msg_cls = compile_and_load_proto(proto_path, "UserMsg")
+        msg = user_msg_cls()
+        msg.id = 500
+        input_bin = os.path.join(tmpdir, "user.bin")
+        with open(input_bin, "wb") as f:
+            f.write(msg.SerializeToString())
+            
+        res = runner.invoke(main, ["export", "-f", "protobuf", "-i", input_bin, "-p", proto_path, "-m", "UserMsg"])
+        assert res.exit_code == 0
+        assert "def generate_sample" in res.output
+
+        # 9b. Successful protobuf export with JSON template
+        res = runner.invoke(main, ["export", "-f", "protobuf", "-i", template_path, "-p", proto_path, "-m", "UserMsg"])
+        assert res.exit_code == 0
+        assert "def generate_sample" in res.output
+
+        # 10. daas generate with --decoded / -d (prints TextFormat to stdout without output_file/output_dir!)
+        res = runner.invoke(main, ["generate", "-f", "protobuf", "-i", template_path, "-p", proto_path, "-m", "UserMsg", "-d"])
+        assert res.exit_code == 0
+        assert "id:" in res.output
+
+        # 10b. daas generate with --decoded to directory (saves as .txt files)
+        out_pb_txt = os.path.join(tmpdir, "out_pb_txt")
+        res = runner.invoke(main, ["generate", "-f", "protobuf", "-i", template_path, "-p", proto_path, "-m", "UserMsg", "-d", "-od", out_pb_txt, "-c", "2"])
+        assert res.exit_code == 0
+        file1 = os.path.join(out_pb_txt, "template_1.txt")
+        file2 = os.path.join(out_pb_txt, "template_2.txt")
+        assert os.path.exists(file1)
+        assert os.path.exists(file2)
+        with open(file1, "r", encoding="utf-8") as f:
+            assert "id:" in f.read()
+
+        # 11. daas generate with --decoded and count > 1 to stdout (prints concatenated TextFormat outputs!)
+        res = runner.invoke(main, ["generate", "-f", "protobuf", "-i", template_path, "-p", proto_path, "-m", "UserMsg", "-d", "-c", "2"])
+        assert res.exit_code == 0
+        assert res.output.count("id:") == 2
+        assert "---" in res.output
+
+
+
+

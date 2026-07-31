@@ -31,8 +31,14 @@ class ProtobufFormatter(BaseFormatter):
             logger.debug("Populating Protobuf message from dictionary...")
             json_format.ParseDict(data, msg, ignore_unknown_fields=True)
             
-            serialized = msg.SerializeToString()
-            logger.debug("Successfully serialized Protobuf message. Binary size: %d bytes.", len(serialized))
+            decoded = kwargs.get("decoded", False)
+            if decoded:
+                from google.protobuf import text_format
+                serialized = text_format.MessageToString(msg).encode('utf-8')
+                logger.debug("Successfully serialized Protobuf message in TextFormat. Size: %d bytes.", len(serialized))
+            else:
+                serialized = msg.SerializeToString()
+                logger.debug("Successfully serialized Protobuf message. Binary size: %d bytes.", len(serialized))
             return serialized
         except Exception as e:
             logger.error("Protobuf serialization failed for message '%s': %s", message_name, e)
