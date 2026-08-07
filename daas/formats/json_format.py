@@ -12,7 +12,6 @@ class JSONFormatter(BaseFormatter):
         """
         Serialize Python dict to JSON formatted bytes.
         """
-        super().serialize(data, **kwargs)
         indent = kwargs.get("indent", 2)
         logger.debug("Serializing dict to JSON (indent=%d). Data preview: %s", indent, str(data)[:100])
         try:
@@ -26,7 +25,6 @@ class JSONFormatter(BaseFormatter):
         """
         Deserialize JSON bytes to Python dict.
         """
-        super().deserialize(data, **kwargs)
         logger.debug("Deserializing JSON bytes. Data preview: %s", str(data)[:100])
         try:
             return json.loads(data.decode("utf-8"))

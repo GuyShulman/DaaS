@@ -278,4 +278,230 @@ def test_python_exporter_cli_execution():
         assert res.stdout.count("id:") == 2
         assert "---" in res.stdout
 
+def test_qaas_exporter():
+    exporters = ExporterRegistry.list_exporters()
+    assert "qaas" in exporters
+
+    template = {
+        "id": 1,
+        "name": "Jane",
+        "profile": {
+            "age": 25,
+            "score": 90.5,
+            "active": True
+        },
+        "tags": ["User"],
+        "empty_d": {},
+        "empty_l": [],
+        "simple_val": None,
+        "some_float": 12.3,
+        "nested_dict_list": [{"a": 1}],
+        "nested_list_list": [[1]],
+        "tags_no_rule": [99]
+    }
+    rules_dict = {
+        "rules": {
+            "id": {"type": "range", "min": 100, "max": 200},
+            "name": {"type": "faker", "provider": "name"},
+            "profile.age": {"type": "constant", "value": 40},
+            "profile.score": {"type": "range", "min": 95.0, "max": 99.0},
+            "profile.active": {"type": "constant", "value": False},
+            "tags": {"length": 3},
+            "tags[]": {"type": "constant", "value": "Admin"},
+            "tags_no_rule": {"min_items": 1, "max_items": 5}
+        }
+    }
+    rule_engine = RuleEngine(rules_dict)
+    exporter = ExporterRegistry.get("qaas")()
+
+    csharp_code = exporter.export(template, rule_engine, "json")
+
+    # Assert basic sections
+    assert "// === 1. ConfigurationObjects/TemplateGeneratorConfiguration.cs ===" in csharp_code
+    assert "// === 2. JsonGenerators/TemplateGenerator.cs ===" in csharp_code
+    assert "// === 3. Tests/TemplateGeneratorTests.cs ===" in csharp_code
+
+    # Assert configuration properties are present
+    assert "public int IdMin { get; set; } = 100;" in csharp_code
+    assert "public int IdMax { get; set; } = 200;" in csharp_code
+    assert "public string Name { get; set; } = \"\";" in csharp_code
+    assert "public int ProfileAge { get; set; } = 40;" in csharp_code
+    assert "public double ProfileScoreMin { get; set; } = 95;" in csharp_code
+    assert "public double ProfileScoreMax { get; set; } = 99;" in csharp_code
+    assert "public bool ProfileActive { get; set; } = false;" in csharp_code
+    assert "public int TagsCount { get; set; } = 3;" in csharp_code
+    assert "public string TagsItem { get; set; } = \"Admin\";" in csharp_code
+    assert "public string SimpleVal { get; set; } = null;" in csharp_code
+
+    # Assert walk and C# builder statements
+    assert "var rootNode = new JsonObject();" in csharp_code
+    assert "var rootNode_profile = new JsonObject();" in csharp_code
+    assert "var rootNode_tags = new JsonArray();" in csharp_code
+    assert "rootNode[\"id\"] = Random.Shared.Next(Configuration.IdMin, Configuration.IdMax + 1);" in csharp_code
+    assert "rootNode[\"name\"] = !string.IsNullOrEmpty(Configuration.Name) ? Configuration.Name : GetMockFakerValue(\"name\");" in csharp_code
+    assert "rootNode_profile[\"age\"] = Configuration.ProfileAge;" in csharp_code
+    assert "rootNode[\"profile\"] = rootNode_profile;" in csharp_code
+    assert "rootNode_profile[\"score\"] = Random.Shared.NextDouble() * (Configuration.ProfileScoreMax - Configuration.ProfileScoreMin) + Configuration.ProfileScoreMin;" in csharp_code
+    
+    # Test array loop
+    assert "for (int i_rootNode_tags = 0; i_rootNode_tags < Configuration.TagsCount; i_rootNode_tags++)" in csharp_code
+    assert "rootNode_tags.Add(Configuration.TagsItem);" in csharp_code
+
+    # Test edge case: simple value template
+    csharp_val = exporter.export(123.45, rule_engine, "json")
+    assert "yield return new Data<object> { Body = JsonValue.Create(123.45) };" in csharp_val
+
+    # Test list elements that are range or faker types
+    list_rules_dict = {
+        "rules": {
+            "[]": {"type": "range", "min": 1.0, "max": 10.0}
+        }
+    }
+    csharp_list_range = exporter.export(["element"], RuleEngine(list_rules_dict), "json")
+    assert "public double ValueItemMin { get; set; } = 1;" in csharp_list_range
+    assert "public double ValueItemMax { get; set; } = 10;" in csharp_list_range
+    assert "Random.Shared.NextDouble()" in csharp_list_range
+
+    list_rules_dict_int = {
+        "rules": {
+            "[]": {"type": "range", "min": 1, "max": 10}
+        }
+    }
+    csharp_list_range_int = exporter.export(["element"], RuleEngine(list_rules_dict_int), "json")
+    assert "public int ValueItemMin { get; set; } = 1;" in csharp_list_range_int
+    assert "Random.Shared.Next(" in csharp_list_range_int
+
+    list_faker_rules_dict = {
+        "rules": {
+            "[]": {"type": "faker", "provider": "email"}
+        }
+    }
+    csharp_list_faker = exporter.export(["element"], RuleEngine(list_faker_rules_dict), "json")
+    assert "public string ValueItem { get; set; } = \"\";" in csharp_list_faker
+    assert "GetMockFakerValue(\"email\")" in csharp_list_faker
+
+    # Assert Json default parser type is output in the record constructor
+    assert "OutputObjectType = JsonParserType.Json;" in csharp_code
+
+    # Assert CSV format export
+    csharp_csv = exporter.export(template, rule_engine, "csv")
+    assert "OutputObjectType = JsonParserType.Csv;" in csharp_csv
+    assert "StringBuilder" in csharp_csv
+
+    # Assert Protobuf format export uses Google.Protobuf and Message instantiation
+    csharp_proto = exporter.export(template, rule_engine, "protobuf", message_name="User")
+    assert "OutputObjectType = JsonParserType.ProtobufMessage;" in csharp_proto
+    assert "using Google.Protobuf;" in csharp_proto
+    assert "using QaaS.Common.Generators.ProtobufMessages;" in csharp_proto
+    assert "var rootNode = new User();" in csharp_proto
+
+    code_proto_list_dict = exporter.export([{"id": 1}], rule_engine, "protobuf", message_name="User")
+    assert "var itemNode = new User();" in code_proto_list_dict
+
+    code_proto_list_prim = exporter.export(["item1"], rule_engine, "protobuf", message_name="User")
+    assert "itemNode.Value = Configuration.Value;" in code_proto_list_prim
+
+    code_proto_prim = exporter.export(123, rule_engine, "protobuf", message_name="User")
+    assert "rootNode.Value = Configuration.Value;" in code_proto_prim
+
+    with pytest.raises(ValueError, match="Unsupported format"):
+        exporter.export(template, rule_engine, "invalid_fmt")
+
+def test_python_exporter_choices_and_value_rules():
+    template = {"status": "pending", "val_field": "old"}
+    rules_dict = {
+        "rules": {
+            "status": {"type": "choices", "choices": ["active", "inactive"]},
+            "val_field": {"type": "value", "value": "new_static"}
+        }
+    }
+    rule_engine = RuleEngine(rules_dict)
+    exporter = ExporterRegistry.get("python")()
+    script_code = exporter.export(template, rule_engine, "json")
+    
+    assert "random.choice(['active', 'inactive'])" in script_code
+    assert "'new_static'" in script_code
+    
+    context = {}
+    exec(script_code, context)
+    sample = context["generate_sample"]()
+    assert sample["status"] in ["active", "inactive"]
+    assert sample["val_field"] == "new_static"
+
+def test_qaas_exporter_choices_and_value_rules():
+    template = {"status": "pending", "items": ["elem"], "val_field": "old"}
+    rules_dict = {
+        "rules": {
+            "status": {"type": "choices", "choices": ["active", "inactive"]},
+            "items[]": {"type": "choices", "choices": ["A", "B"]},
+            "val_field": {"type": "value", "value": "static_val"}
+        }
+    }
+    rule_engine = RuleEngine(rules_dict)
+    exporter = ExporterRegistry.get("qaas")()
+    csharp_code = exporter.export(template, rule_engine, "json")
+    
+    assert "public string[] StatusChoices { get; set; } = new[] { \"active\", \"inactive\" };" in csharp_code
+    assert "public string[] ItemsItemChoices { get; set; } = new[] { \"A\", \"B\" };" in csharp_code
+    assert "public string ValField { get; set; } = \"static_val\";" in csharp_code
+
+def test_qaas_exporter_xml_format():
+    exporter = ExporterRegistry.get("qaas")()
+    rule_engine = RuleEngine()
+    
+    # 1. Dict template with XML raw_template
+    raw_xml = "<user><id>1</id></user>"
+    code_dict = exporter.export({"id": 1}, rule_engine, "xml", raw_template=raw_xml)
+    assert 'var rootNode = new XElement("user");' in code_dict
+    assert 'rootNode.Add(new XElement("id",' in code_dict
+    
+    # 2. List template of dicts with XML
+    code_list = exporter.export([{"id": 1}], rule_engine, "xml", raw_template=raw_xml)
+    assert 'var rootNode = new XElement("users");' in code_list
+    assert 'var itemNode = new XElement("user");' in code_list
+
+    # 3. List template of primitives with XML
+    code_list_prim = exporter.export(["item1"], rule_engine, "xml", raw_template=raw_xml)
+    assert 'var rootNode = new XElement("users");' in code_list_prim
+    assert 'new XElement("user",' in code_list_prim
+    
+    # 4. Primitive template with XML
+    code_prim = exporter.export(123, rule_engine, "xml", raw_template=raw_xml)
+    assert 'var rootNode = new XElement("user",' in code_prim
+    
+    # 5. Invalid raw_template fallback
+    code_invalid = exporter.export({"id": 1}, rule_engine, "xml", raw_template="<invalid xml")
+    assert 'var rootNode = new XElement("root");' in code_invalid
+
+    # 6. Nested dict and list in XML template
+    nested_xml_template = {
+        "profile": {"age": 25},
+        "tags": ["admin"],
+        "items": [{"name": "item"}]
+    }
+    code_nested = exporter.export(nested_xml_template, rule_engine, "xml", raw_template=raw_xml)
+    assert 'var elem_profile = new XElement("profile");' in code_nested
+    assert 'new XElement("tags",' in code_nested
+    assert 'var item_elem_items = new XElement("items");' in code_nested
+
+    # 8. Empty list and array rules in XML template
+    rules_xml_array = RuleEngine({
+        "rules": {
+            "tags": {"length": 5},
+            "scores": {"min_items": 2, "max_items": 4}
+        }
+    })
+    xml_array_template = {"empty": [], "tags": ["t"], "scores": [10]}
+    code_xml_array = exporter.export(xml_array_template, rules_xml_array, "xml", raw_template=raw_xml)
+    assert 'public int TagsCount { get; set; } = 5;' in code_xml_array
+    assert 'public int ScoresCount { get; set; } = 4;' in code_xml_array
+
+    # 9. Pre-wrapped dict template matching root_tag
+    code_prewrapped = exporter.export({"user": {"id": 1}}, rule_engine, "xml", raw_template="<user><id>1</id></user>")
+    assert 'var rootNode = new XElement("user");' in code_prewrapped
+
+
+
+
+
 

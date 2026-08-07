@@ -14,7 +14,7 @@ logger = DaaSLogger.get(__name__)
 
 @click.group()
 @click.option('--verbose', '-v', is_flag=True, help="Enable verbose debug logging.")
-def main(verbose):
+def main(verbose) -> None:
     """DaaS: Data as a Service CLI tool for generating mock data based on templates."""
     DaaSLogger.setup(verbose)
     logger.debug("Logging initialized (verbose=%s).", verbose)
@@ -30,7 +30,7 @@ def main(verbose):
 @click.option('--count', '-c', type=int, default=1, show_default=True, help="Number of samples to generate.")
 @click.option('--schema', '-s', type=click.Path(exists=True, dir_okay=False), required=False, help="Path to JSON Schema (.json) or XML Schema (.xsd) for output validation.")
 @click.option('--decoded', '-d', is_flag=True, help="Output raw decoded format instead of the target serialization format.")
-def generate(format, input, rules, output_file, output_dir, proto, message, count, schema, decoded):
+def generate(format, input, rules, output_file, output_dir, proto, message, count, schema, decoded) -> None:
     """Generate mock data objects from a template file and generation rules."""
     format_lower = format.lower()
     logger.info("Starting generation process. Format: %s, Count: %d", format, count)
@@ -233,10 +233,11 @@ def generate(format, input, rules, output_file, output_dir, proto, message, coun
 @click.option('--output-file', '-o', type=click.Path(dir_okay=False), required=False, help="Path to save the generated standalone script.")
 @click.option('--proto', '-p', type=click.Path(exists=True, dir_okay=False), required=False, help="Path to .proto file (required for protobuf format).")
 @click.option('--message', '-m', type=str, required=False, help="Protobuf message name (required for protobuf format).")
-def export(format, input, rules, output_file, proto, message):
+@click.option('--target', '-t', type=click.Choice(ExporterRegistry.list_exporters(), case_sensitive=False), default='python', show_default=True, help="Target exporter format/language.")
+def export(format, input, rules, output_file, proto, message, target) -> None:
     """Export a template and rules into a standalone generator script."""
     format_lower = format.lower()
-    logger.info("Starting script export process. Format: %s", format)
+    logger.info("Starting script export process. Format: %s, Target: %s", format, target)
     
     # 1. Protobuf checks
     if format_lower == "protobuf":
@@ -287,9 +288,9 @@ def export(format, input, rules, output_file, proto, message):
         click.echo(f"Error deserializing template: {e}", err=True)
         sys.exit(1)
 
-    # 5. Get python exporter
+    # 5. Get exporter
     try:
-        exporter_cls = ExporterRegistry.get("python")
+        exporter_cls = ExporterRegistry.get(target.lower())
         exporter = exporter_cls()
         
         raw_template_str = ""
@@ -313,14 +314,23 @@ def export(format, input, rules, output_file, proto, message):
 
     # 6. Write output
     if output_file:
-        logger.info("Writing exported script to '%s'...", output_file)
+        base, _ = os.path.splitext(output_file)
+        if target.lower() == "qaas":
+            output_file = base + ".cs"
+        else:
+            output_file = base + ".py"
+            
+        logger.info("Writing exported file to '%s'...", output_file)
         try:
             with open(output_file, "w", encoding="utf-8") as f:
                 f.write(script_code)
             logger.info("Successfully wrote output file '%s'.", output_file)
-            click.echo(f"Successfully exported standalone generator script to '{output_file}'.")
+            if target.lower() == "qaas":
+                click.echo(f"Successfully exported C# generator class to '{output_file}'.")
+            else:
+                click.echo(f"Successfully exported standalone generator script to '{output_file}'.")
         except Exception as e:
-            logger.error("Failed to write exported script: %s", e)
+            logger.error("Failed to write exported output: %s", e)
             click.echo(f"Error writing output file: {e}", err=True)
             sys.exit(1)
     else:

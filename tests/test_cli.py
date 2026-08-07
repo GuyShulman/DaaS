@@ -526,6 +526,66 @@ def test_cli_export_command():
         assert res.exit_code == 0
         assert "def generate_sample" in res.output
 
+        # 9c. Successful QaaS export (using --target qaas / -t qaas)
+        res = runner.invoke(main, ["export", "-f", "json", "-i", template_path, "-t", "qaas"])
+        assert res.exit_code == 0
+        assert "TemplateGeneratorConfiguration" in res.output
+        assert "BaseGenerator" in res.output
+
+        # 9d. QaaS export with XML and Protobuf formats
+        xml_template = os.path.join(tmpdir, "template.xml")
+        with open(xml_template, "w", encoding="utf-8") as f:
+            f.write("<root><id>1</id></root>")
+        res_xml = runner.invoke(main, ["export", "-f", "xml", "-i", xml_template, "-t", "qaas"])
+        assert res_xml.exit_code == 0
+        assert "OutputObjectType = JsonParserType.Xml;" in res_xml.output
+
+        res_pb = runner.invoke(main, ["export", "-f", "protobuf", "-i", template_path, "-p", proto_path, "-m", "UserMsg", "-t", "qaas"])
+        assert res_pb.exit_code == 0
+        assert "OutputObjectType = JsonParserType.ProtobufMessage;" in res_pb.output
+
+        # 9e. QaaS export with CSV
+        csv_template = os.path.join(tmpdir, "template.csv")
+        with open(csv_template, "w", encoding="utf-8") as f:
+            f.write("id,name\n1,Jane\n")
+        res_csv = runner.invoke(main, ["export", "-f", "csv", "-i", csv_template, "-t", "qaas"])
+        assert res_csv.exit_code == 0
+        assert "OutputObjectType = JsonParserType.Csv;" in res_csv.output
+
+        # 9f. QaaS export with output file renaming
+        out_cs = os.path.join(tmpdir, "MyExporter.py")
+        res_rename = runner.invoke(main, ["export", "-f", "json", "-i", template_path, "-t", "qaas", "-o", out_cs])
+        assert res_rename.exit_code == 0
+        expected_cs_path = os.path.join(tmpdir, "MyExporter.cs")
+        assert os.path.exists(expected_cs_path)
+        assert not os.path.exists(out_cs)
+        assert "Successfully exported C# generator class to" in res_rename.output
+
+        # 9g. QaaS export with no extension (should append .cs)
+        out_no_ext = os.path.join(tmpdir, "MyExporterNoExt")
+        res_no_ext = runner.invoke(main, ["export", "-f", "json", "-i", template_path, "-t", "qaas", "-o", out_no_ext])
+        assert res_no_ext.exit_code == 0
+        expected_no_ext_cs = os.path.join(tmpdir, "MyExporterNoExt.cs")
+        assert os.path.exists(expected_no_ext_cs)
+        assert "Successfully exported C# generator class to" in res_no_ext.output
+
+        # 9h. Default script export with no extension (should append .py)
+        out_default_no_ext = os.path.join(tmpdir, "MyDefaultNoExt")
+        res_default_no_ext = runner.invoke(main, ["export", "-f", "json", "-i", template_path, "-o", out_default_no_ext])
+        assert res_default_no_ext.exit_code == 0
+        expected_no_ext_py = os.path.join(tmpdir, "MyDefaultNoExt.py")
+        assert os.path.exists(expected_no_ext_py)
+        assert "Successfully exported standalone generator script to" in res_default_no_ext.output
+
+        # 9i. Default script export with .cs extension (should overwrite to .py)
+        out_default_cs = os.path.join(tmpdir, "MyDefaultWithCs.cs")
+        res_default_cs = runner.invoke(main, ["export", "-f", "json", "-i", template_path, "-o", out_default_cs])
+        assert res_default_cs.exit_code == 0
+        expected_cs_py = os.path.join(tmpdir, "MyDefaultWithCs.py")
+        assert os.path.exists(expected_cs_py)
+        assert not os.path.exists(out_default_cs)
+        assert "Successfully exported standalone generator script to" in res_default_cs.output
+
         # 10. daas generate with --decoded / -d (prints TextFormat to stdout without output_file/output_dir!)
         res = runner.invoke(main, ["generate", "-f", "protobuf", "-i", template_path, "-p", proto_path, "-m", "UserMsg", "-d"])
         assert res.exit_code == 0
