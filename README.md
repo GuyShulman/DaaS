@@ -9,7 +9,7 @@ By design, **DaaS only modifies fields that have an explicit rule specified**. A
 ## Key Features
 
 *   **Template-Based Generation**: Retain your exact structure (nested structures, lists, etc.) and specify rules only for the fields you want to change.
-*   **Protobuf & JSON Support**: Native JSON parser and a dynamic Protobuf compiler that compiles `.proto` schemas on the fly.
+*   **Multi-Format Support**: Native serializers and deserializers for JSON, XML, CSV, and Protobuf (with dynamic `.proto` compilation on the fly).
 *   **Extensible Format Registry**: Decorator-based registry pattern makes it trivial to register custom formatters (e.g., CSV, XML, YAML).
 *   **Powerful Rules Engine**: Support for numeric ranges (integers and floats), choice list selections, constant values, and Python `Faker` providers.
 *   **Decoupled Logging System**: Clean CLI logging that directs execution messages to `sys.stderr` and generated payloads to `sys.stdout` for safe shell piping. Includes verbose mode (`-v`) for tracing rule matches step-by-step.

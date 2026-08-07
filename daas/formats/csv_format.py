@@ -41,7 +41,6 @@ class CSVFormatter(BaseFormatter):
         """
         Serialize Python dict or list of dicts to CSV formatted bytes.
         """
-        super().serialize(data, **kwargs)
         logger.debug("Serializing data to CSV...")
         try:
             if isinstance(data, dict):
@@ -78,7 +77,6 @@ class CSVFormatter(BaseFormatter):
         """
         Deserialize CSV bytes to unflattened Python dict(s).
         """
-        super().deserialize(data, **kwargs)
         logger.debug("Deserializing CSV bytes...")
         try:
             csv_str = data.decode("utf-8")

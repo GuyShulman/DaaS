@@ -17,7 +17,6 @@ class XMLFormatter(BaseFormatter):
         Serialize Python dict to XML formatted bytes.
         If the data is not wrapped in the root element tag, it wraps it automatically.
         """
-        super().serialize(data, **kwargs)
         logger.debug("Serializing dict data to XML...")
         try:
             pretty = kwargs.get("pretty", True)
@@ -44,7 +43,6 @@ class XMLFormatter(BaseFormatter):
         Deserialize XML bytes back to Python dict, unwrapping the single root element
         so that field paths remain format-agnostic.
         """
-        super().deserialize(data, **kwargs)
         logger.debug("Deserializing XML bytes to dict...")
         try:
             parsed = xmltodict.parse(data.decode("utf-8"))

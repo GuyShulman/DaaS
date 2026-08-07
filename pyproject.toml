@@ -18,8 +18,15 @@ dependencies = [
     "xmlschema"
 ]
 
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "pytest-cov"
+]
+
 [project.scripts]
 daas = "daas.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["daas*"]
+

@@ -15,20 +15,26 @@ class FormatterRegistry:
         return decorator
 
     @classmethod
+    def _ensure_formats_loaded(cls):
+        """
+        Dynamically import formats to trigger registration.
+        """
+        try:
+            import daas.formats.json_format
+            import daas.formats.proto_format
+            import daas.formats.xml_format
+            import daas.formats.csv_format
+        except ImportError:  # pragma: no cover
+            pass
+
+    @classmethod
     def get(cls, name: str) -> Type[BaseFormatter]:
         """
         Retrieve a registered formatter class by name.
         """
         name_lower = name.lower()
         if name_lower not in cls._registry:
-            # Dynamically import formats to trigger registration and avoid circular imports
-            try:
-                import daas.formats.json_format
-                import daas.formats.proto_format
-                import daas.formats.xml_format
-                import daas.formats.csv_format
-            except ImportError:  # pragma: no cover
-                pass
+            cls._ensure_formats_loaded()
 
         if name_lower not in cls._registry:
             raise ValueError(f"No formatter registered for format: '{name}'")
@@ -39,12 +45,5 @@ class FormatterRegistry:
         """
         List all registered format names.
         """
-        # Ensure formats are registered
-        try:
-            import daas.formats.json_format
-            import daas.formats.proto_format
-            import daas.formats.xml_format
-            import daas.formats.csv_format
-        except ImportError:  # pragma: no cover
-            pass
+        cls._ensure_formats_loaded()
         return list(cls._registry.keys())

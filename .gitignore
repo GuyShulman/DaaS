@@ -219,8 +219,15 @@ __marimo__/
 
 # Dynamic/Temporary Testing Output Files
 manual_testing/*.bin
-manual_testing/output.json
+manual_testing/output*
 manual_testing/new_user.bin
 manual_testing/user_from_bin.bin
 manual_testing/user.bin
+
+# Standalone generated test scripts & binary outputs
+mock_gen*.py
+mock_gen*.cs
+*.bin
+*.cs
+
 
